@@ -1,0 +1,31 @@
+This is a MODIFIED version of DevilutionX.
+
+Base: DevilutionX (https://github.com/diasurgical/DevilutionX), commit
+fa5123e2561f65ab6318999c371041b47a041ee9 (1.6.0-dev), under the
+Sustainable Use License 1.0 (LICENSE.md in this folder).
+
+Changes for LG webOS TVs (unofficial port, not made or endorsed by the
+DevilutionX team or Blizzard Entertainment):
+- new CMake platform "webos" (960x540 default resolution, no ZeroTier,
+  libraries loaded from the app's lib folder, unwind tables),
+- new file Source/platform/webos/webos.cpp: log file, crash report, user
+  folder in /media/internal/devilutionx (or the next writable folder), finding and copying or linking MPQ files
+  from USB sticks, LG remote key mapping, SDL-webOS hints,
+- Source/main.cpp calls that code at start,
+- Source/utils/paths.cpp: the base path always ends with a '/' (SDL-webOS
+  returns it without one, so the assets folder was not found),
+- Source/DiabloUI/dialogs.cpp: an error dialog that cannot load its own
+  graphics no longer reopens itself (it logs the error and the game exits),
+- Source/diablo.cpp: an unrecognized command line option exits with code 64
+  (usage error) instead of 0.
+The full change is the file devilutionx-webos.patch in the port's build kit.
+
+This build is shared free of charge for non-commercial use only.
+It contains no Diablo or Hellfire game data.
+
+Bundled libraries and their licenses are in this folder:
+SDL2 (SDL-webOS 2.30.12, zlib license), libpng 1.6.59, SDL_image (zlib),
+SDL_audiolib (LGPL-3.0, linked statically; the build kit has everything
+needed to rebuild and relink it), libsodium (ISC), Lua 5.4.7 and sol2 (MIT),
+bzip2, zlib, asio (Boost), SheenBidi (Apache-2.0), magic_enum and
+unordered_dense (MIT), libsmackerdec (LGPL-2.1, also linked statically), mpqfs (MIT).

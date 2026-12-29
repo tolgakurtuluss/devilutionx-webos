@@ -1,0 +1,11 @@
+{
+  "id": "com.tk.devilutionx",
+  "version": "0.0.4",
+  "vendor": "DevilutionX webOS port (unofficial test build)",
+  "type": "native",
+  "main": "devilutionx",
+  "title": "DevilutionX",
+  "icon": "icon.png",
+  "largeIcon": "largeIcon.png",
+  "iconColor": "#3a0b0b"
+}

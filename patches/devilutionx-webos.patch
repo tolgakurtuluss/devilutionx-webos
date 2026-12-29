@@ -1,0 +1,758 @@
+diff --git a/CMake/Platforms.cmake b/CMake/Platforms.cmake
+index 67f0c74..2234839 100644
+--- a/CMake/Platforms.cmake
++++ b/CMake/Platforms.cmake
+@@ -14,7 +14,7 @@ if(CMAKE_SYSTEM_NAME MATCHES "FreeBSD|OpenBSD|DragonFly|NetBSD")
+ endif()
+ 
+ set(TARGET_PLATFORM host CACHE STRING "Target platform")
+-set_property(CACHE TARGET_PLATFORM PROPERTY STRINGS host retrofw rg99 rg350 gkd350h cpigamesh miyoo_mini windows9x windowsXP)
++set_property(CACHE TARGET_PLATFORM PROPERTY STRINGS host retrofw rg99 rg350 gkd350h cpigamesh miyoo_mini webos windows9x windowsXP)
+ if(TARGET_PLATFORM STREQUAL "retrofw")
+   include(platforms/retrofw)
+ elseif(TARGET_PLATFORM STREQUAL "rg99")
+@@ -27,6 +27,8 @@ elseif(TARGET_PLATFORM STREQUAL "cpigamesh")
+   include(platforms/cpigamesh)
+ elseif(TARGET_PLATFORM STREQUAL "lepus")
+   include(platforms/lepus)
++elseif(TARGET_PLATFORM STREQUAL "webos")
++  include(platforms/webos)
+ elseif(TARGET_PLATFORM STREQUAL "miyoo_mini")
+   include(platforms/miyoo_mini)
+ elseif(TARGET_PLATFORM STREQUAL "windows9x")
+diff --git a/CMake/platforms/webos.cmake b/CMake/platforms/webos.cmake
+new file mode 100644
+index 0000000..001311a
+--- /dev/null
++++ b/CMake/platforms/webos.cmake
+@@ -0,0 +1,16 @@
++# LG webOS TV (32-bit ARM, rooted or Homebrew Channel install).
++# Added by the unofficial DevilutionX webOS port.
++set(WEBOS ON)
++set(DISABLE_ZERO_TIER ON)
++set(BUILD_TESTING OFF)
++set(DISCORD_INTEGRATION OFF)
++# 960x540 is exactly half of a 1080p TV, so the picture is scaled 2x with no blur.
++set(DEFAULT_WIDTH 960)
++set(DEFAULT_HEIGHT 540)
++set(DEFAULT_AUDIO_BUFFER_SIZE 2048)
++add_definitions(-DDEVILUTIONX_WEBOS)
++# Unwind tables let the crash handler print a backtrace on 32-bit ARM.
++add_compile_options(-funwind-tables)
++# Bundled libraries (SDL-webOS, libpng) live in <app>/lib.
++set(CMAKE_BUILD_WITH_INSTALL_RPATH ON)
++set(CMAKE_INSTALL_RPATH "$ORIGIN/lib")
+diff --git a/Source/CMakeLists.txt b/Source/CMakeLists.txt
+index c4b0371..0f2ddbe 100644
+--- a/Source/CMakeLists.txt
++++ b/Source/CMakeLists.txt
+@@ -1016,6 +1016,10 @@ if(AMIGA AND NOT WARPOS)
+   list(APPEND libdevilutionx_SRCS platform/amiga/strerror_r.c)
+ endif()
+ 
++if(WEBOS)
++  list(APPEND libdevilutionx_SRCS platform/webos/webos.cpp)
++endif()
++
+ if(NOT DISABLE_DEMOMODE)
+   list(APPEND libdevilutionx_SRCS engine/demomode.cpp)
+ endif()
+diff --git a/Source/DiabloUI/dialogs.cpp b/Source/DiabloUI/dialogs.cpp
+index 932b1d8..e1d1021 100644
+--- a/Source/DiabloUI/dialogs.cpp
++++ b/Source/DiabloUI/dialogs.cpp
+@@ -191,6 +191,9 @@ void UiOkDialog(std::string_view caption, std::string_view text, bool error, con
+ 		}
+ 	}
+ 
++	// Set before Init: if loading the dialog's own graphics fails, the fatal
++	// error it raises must not open this dialog again (endless recursion).
++	inDialog = true;
+ 	if (!Init(caption, text, error, !renderBehind.empty())) {
+ 		LogError("{}\n{}", caption, text);
+ 		const std::string captionStr = std::string(caption);
+@@ -198,9 +201,11 @@ void UiOkDialog(std::string_view caption, std::string_view text, bool error, con
+ 		if (!SDLC_ShowSimpleMessageBox(SDL_MESSAGEBOX_ERROR, captionStr.c_str(), textStr.c_str(), nullptr)) {
+ 			LogError("{}", SDL_GetError());
+ 		}
++		Deinit();
++		inDialog = false;
++		return;
+ 	}
+ 
+-	inDialog = true;
+ 	SDL_SetSurfaceClipRect(DiabloUiSurface(), nullptr);
+ 	DialogLoop(vecOkDialog, renderBehind);
+ 	Deinit();
+diff --git a/Source/diablo.cpp b/Source/diablo.cpp
+index ef4f639..610e648 100644
+--- a/Source/diablo.cpp
++++ b/Source/diablo.cpp
+@@ -1047,7 +1047,7 @@ extern "C" void SdlLogToFile(void *userdata, int /*category*/, SDL_LogPriority p
+ }
+ #endif
+ 
+-[[noreturn]] void PrintHelpAndExit()
++[[noreturn]] void PrintHelpAndExit(int status = 0)
+ {
+ 	printInConsole((/* TRANSLATORS: Commandline Option */ "Options:"));
+ 	printNewlineInConsole();
+@@ -1086,7 +1086,7 @@ extern "C" void SdlLogToFile(void *userdata, int /*category*/, SDL_LogPriority p
+ 	printNewlineInConsole();
+ 	printInConsole(_("Report bugs at https://github.com/diasurgical/devilutionX/"));
+ 	printNewlineInConsole();
+-	diablo_quit(0);
++	diablo_quit(status);
+ }
+ 
+ void PrintFlagMessage(std::string_view flag, std::string_view message)
+@@ -1226,7 +1226,8 @@ void DiabloParseFlags(int argc, char **argv)
+ 			printInConsole(argv[i]);
+ 			printInConsole("'");
+ 			printNewlineInConsole();
+-			PrintHelpAndExit();
++			// Usage error (EX_USAGE), like the other argument errors here.
++			PrintHelpAndExit(64);
+ 		}
+ 	}
+ 
+diff --git a/Source/main.cpp b/Source/main.cpp
+index f7c552b..bebdb8d 100644
+--- a/Source/main.cpp
++++ b/Source/main.cpp
+@@ -26,6 +26,9 @@
+ #endif
+ 
+ #include "diablo.h"
++#ifdef DEVILUTIONX_WEBOS
++#include "platform/webos/webos.hpp"
++#endif
+ 
+ #if !defined(__APPLE__)
+ extern "C" const char *__asan_default_options() // NOLINT(bugprone-reserved-identifier, readability-identifier-naming)
+@@ -55,6 +58,9 @@ extern "C" int main(int argc, char **argv)
+ #ifdef NXDK
+ 	nxMountDrive('E', "\\Device\\Harddisk0\\Partition1\\");
+ #endif
++#ifdef DEVILUTIONX_WEBOS
++	devilution::webos::Init(argc, argv);
++#endif
+ #ifdef GPERF_HEAP_MAIN
+ 	HeapProfilerStart("main");
+ #endif
+diff --git a/Source/platform/webos/webos.cpp b/Source/platform/webos/webos.cpp
+new file mode 100644
+index 0000000..ebed396
+--- /dev/null
++++ b/Source/platform/webos/webos.cpp
+@@ -0,0 +1,579 @@
++// LG webOS TV glue for the unofficial DevilutionX webOS port.
++//
++// What it does, before the game starts:
++//  - picks a user folder that survives app updates (/media/internal/devilutionx)
++//    for saves, diablo.ini and copied game data,
++//  - writes a log (devilutionx-webos.log, the previous run is kept as
++//    devilutionx-webos.previous.log) with system, memory and key information,
++//  - looks for Diablo / Hellfire MPQ files on USB sticks: small files are
++//    copied into the user folder, large ones (DIABDAT.MPQ) are linked so they
++//    are read straight from the stick,
++//  - asks SDL-webOS for the Back key and maps the LG remote's Back and color
++//    keys to game keys.
++// No game data is part of the app.
++
++#include "platform/webos/webos.hpp"
++
++#ifdef USE_SDL3
++#include <SDL3/SDL.h>
++#else
++#include <SDL.h>
++#endif
++
++#include <execinfo.h>
++#include <fcntl.h>
++#include <signal.h>
++#include <sys/stat.h>
++#include <sys/statvfs.h>
++#include <sys/utsname.h>
++#include <unistd.h>
++
++#include <algorithm>
++#include <cctype>
++#include <cerrno>
++#include <chrono>
++#include <cstdarg>
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <ctime>
++#include <filesystem>
++#include <fstream>
++#include <string>
++#include <system_error>
++#include <vector>
++
++namespace devilution::webos {
++
++namespace {
++
++namespace fs = std::filesystem;
++
++// SDL_SCANCODE_WEBOS_* values used by webosbrew's SDL-webOS and LG's SDL.
++constexpr int WebosScancodeBack = 482;
++constexpr int WebosScancodeRed = 486;
++constexpr int WebosScancodeGreen = 487;
++constexpr int WebosScancodeYellow = 488;
++constexpr int WebosScancodeBlue = 489;
++constexpr int WebosScancodePause = 416;
++
++// Files under this size are copied off the USB stick; larger ones are linked.
++constexpr std::uintmax_t CopyLimit = 100ULL * 1024 * 1024;
++// Space to leave free on the TV after a copy.
++constexpr std::uintmax_t KeepFree = 300ULL * 1024 * 1024;
++
++std::string UserDir;
++int LoggedInputEvents = 0;
++constexpr int MaxLoggedInputEvents = 300;
++// Lines logged before the log file is open (choosing the user folder).
++std::string EarlyLog;
++bool LogOpen = false;
++int LogFd = -1;
++
++void Log(const char *fmt, ...)
++{
++	char line[1024];
++	std::va_list args;
++	va_start(args, fmt);
++	std::vsnprintf(line, sizeof(line), fmt, args);
++	va_end(args);
++	if (!LogOpen) {
++		EarlyLog.append("[webos] ").append(line).append("\n");
++		return;
++	}
++	std::fprintf(stderr, "[webos] %s\n", line);
++	std::fflush(stderr);
++}
++
++std::string ToLower(std::string s)
++{
++	std::transform(s.begin(), s.end(), s.begin(), [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
++	return s;
++}
++
++bool DirIsWritable(const std::string &dir)
++{
++	std::error_code ec;
++	fs::create_directories(dir, ec);
++	if (!fs::is_directory(dir, ec)) {
++		Log("folder %s: cannot create (%s)", dir.c_str(), ec ? ec.message().c_str() : "not a folder");
++		return false;
++	}
++	const std::string probe = dir + "/.write_test";
++	FILE *f = std::fopen(probe.c_str(), "w");
++	if (f == nullptr) {
++		const int err = errno;
++		struct stat st;
++		if (stat(dir.c_str(), &st) == 0)
++			Log("folder %s: not writable (%s; owner uid %d, mode %o)", dir.c_str(), std::strerror(err), static_cast<int>(st.st_uid), static_cast<unsigned>(st.st_mode & 07777));
++		else
++			Log("folder %s: not writable (%s)", dir.c_str(), std::strerror(err));
++		return false;
++	}
++	std::fclose(f);
++	unlink(probe.c_str());
++	return true;
++}
++
++std::string AppDir()
++{
++	std::error_code ec;
++	fs::path exe = fs::read_symlink("/proc/self/exe", ec);
++	if (ec)
++		return ".";
++	return exe.parent_path().string();
++}
++
++// The game stops with "Unable to write to location" when its save folder is
++// not writable, so the first writable folder wins. Started from the TV menu
++// the app does not run as root: a folder made by an earlier root start (e.g.
++// over SSH) is then read-only for it, and the next candidate is used.
++std::string PickUserDir(const std::string &appDir)
++{
++	std::vector<std::string> candidates;
++	const char *env = std::getenv("DEVILUTIONX_WEBOS_DIR");
++	if (env != nullptr && env[0] != '\0')
++		candidates.emplace_back(env);
++	candidates.emplace_back("/media/internal/devilutionx");
++	// Started from the TV menu, 0.0.2 used $HOME/.devilutionx when the folder
++	// above was read-only: keep that order so existing saves are found.
++	const char *home = std::getenv("HOME");
++	if (home != nullptr && home[0] != '\0')
++		candidates.push_back(std::string(home) + "/.devilutionx");
++	candidates.push_back("/media/internal/devilutionx-uid" + std::to_string(static_cast<int>(geteuid())));
++	candidates.emplace_back("/media/developer/temp/devilutionx");
++	candidates.push_back(appDir + "/userdata");
++	// Always writable, but emptied when the TV restarts.
++	candidates.emplace_back("/tmp/devilutionx");
++	for (const std::string &dir : candidates) {
++		if (DirIsWritable(dir))
++			return dir;
++	}
++	Log("no writable folder found, the game will not be able to save");
++	return candidates.front();
++}
++
++// Writes go through file descriptors 1 and 2, so a failed open never leaves
++// stderr closed (freopen would close it).
++void OpenLog()
++{
++	std::string log = UserDir + "/devilutionx-webos.log";
++	const std::string previous = UserDir + "/devilutionx-webos.previous.log";
++	std::rename(log.c_str(), previous.c_str());
++	int fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
++	if (fd < 0) {
++		EarlyLog.append("[webos] cannot write ").append(log).append(": ").append(std::strerror(errno)).append("\n");
++		log = "/tmp/devilutionx-webos.log";
++		fd = open(log.c_str(), O_WRONLY | O_CREAT | O_TRUNC, 0644);
++	}
++	if (fd >= 0) {
++		std::fflush(stdout);
++		std::fflush(stderr);
++		dup2(fd, STDERR_FILENO);
++		dup2(fd, STDOUT_FILENO);
++		if (fd > STDERR_FILENO)
++			close(fd);
++		std::setvbuf(stderr, nullptr, _IOLBF, 0);
++		std::setvbuf(stdout, nullptr, _IOLBF, 0);
++		LogFd = STDERR_FILENO;
++	}
++	LogOpen = true;
++	std::fputs(EarlyLog.c_str(), stderr);
++	std::fflush(stderr);
++	EarlyLog.clear();
++	Log("log file: %s", log.c_str());
++}
++
++// Crash report: signal, address, a backtrace and the memory map, written with
++// plain write() calls. Addresses can be matched with the unstripped binary.
++void WriteRaw(const char *s)
++{
++	if (LogFd < 0)
++		return;
++	ssize_t r = write(LogFd, s, std::strlen(s));
++	(void)r;
++}
++
++void CrashHandler(int sig, siginfo_t *info, void * /*context*/)
++{
++	char line[160];
++	std::snprintf(line, sizeof(line), "\n[webos] CRASH: signal %d (%s) at address %p\n", sig, strsignal(sig), info != nullptr ? info->si_addr : nullptr);
++	WriteRaw(line);
++	void *frames[64];
++	const int n = backtrace(frames, 64);
++	WriteRaw("[webos] backtrace:\n");
++	if (LogFd >= 0)
++		backtrace_symbols_fd(frames, n, LogFd);
++	WriteRaw("[webos] memory map:\n");
++	const int maps = open("/proc/self/maps", O_RDONLY);
++	if (maps >= 0) {
++		char buf[4096];
++		ssize_t got;
++		while ((got = read(maps, buf, sizeof(buf))) > 0) {
++			ssize_t w = write(LogFd, buf, static_cast<size_t>(got));
++			(void)w;
++		}
++		close(maps);
++	}
++	WriteRaw("[webos] end of crash report\n");
++	signal(sig, SIG_DFL);
++	raise(sig);
++}
++
++void InstallCrashHandler()
++{
++	// Own stack, so a stack overflow can still be reported.
++	static std::vector<char> altStack(256 * 1024);
++	stack_t ss {};
++	ss.ss_sp = altStack.data();
++	ss.ss_size = altStack.size();
++	sigaltstack(&ss, nullptr);
++	struct sigaction sa {};
++	sa.sa_sigaction = CrashHandler;
++	sa.sa_flags = SA_SIGINFO | SA_ONSTACK | SA_RESETHAND;
++	sigemptyset(&sa.sa_mask);
++	for (int sig : { SIGSEGV, SIGBUS, SIGILL, SIGFPE, SIGABRT })
++		sigaction(sig, &sa, nullptr);
++	// Load libgcc's unwinder now, not inside the handler.
++	void *frames[4];
++	backtrace(frames, 4);
++}
++
++std::uintmax_t FreeBytes(const std::string &dir)
++{
++	struct statvfs st;
++	if (statvfs(dir.c_str(), &st) != 0)
++		return 0;
++	return static_cast<std::uintmax_t>(st.f_bavail) * st.f_frsize;
++}
++
++void LogFileHead(const char *path, int maxLines)
++{
++	std::ifstream in(path);
++	if (!in)
++		return;
++	std::string line;
++	for (int i = 0; i < maxLines && std::getline(in, line); i++)
++		Log("  %s: %s", path, line.c_str());
++}
++
++void LogSystem(const std::string &appDir)
++{
++	std::time_t now = std::time(nullptr);
++	char when[64];
++	std::strftime(when, sizeof(when), "%Y-%m-%d %H:%M:%S", std::localtime(&now));
++	Log("DevilutionX webOS port, test build, started %s", when);
++	struct utsname u;
++	if (uname(&u) == 0)
++		Log("kernel: %s %s %s", u.sysname, u.release, u.machine);
++	LogFileHead("/etc/starfish-release", 2);
++	LogFileHead("/proc/meminfo", 3);
++	const char *appId = std::getenv("APPID");
++	Log("app id: %s", appId != nullptr ? appId : "(not set)");
++	const char *home = std::getenv("HOME");
++	const char *ldPath = std::getenv("LD_LIBRARY_PATH");
++	char cwd[512];
++	Log("uid %d, euid %d, gid %d, HOME %s, cwd %s", static_cast<int>(getuid()), static_cast<int>(geteuid()), static_cast<int>(getgid()),
++	    home != nullptr ? home : "(not set)", getcwd(cwd, sizeof(cwd)) != nullptr ? cwd : "?");
++	Log("LD_LIBRARY_PATH: %s", ldPath != nullptr ? ldPath : "(not set)");
++	Log("app folder: %s", appDir.c_str());
++	Log("user folder: %s (free %llu MB)", UserDir.c_str(), static_cast<unsigned long long>(FreeBytes(UserDir) / (1024 * 1024)));
++	SDL_version linked;
++	SDL_GetVersion(&linked);
++	Log("SDL linked: %d.%d.%d", linked.major, linked.minor, linked.patch);
++}
++
++// Game data files, with the name the game looks for.
++const char *const DataFiles[] = {
++	"DIABDAT.MPQ", "spawn.mpq",
++	"hellfire.mpq", "hfmonk.mpq", "hfmusic.mpq", "hfvoice.mpq",
++	"fonts.mpq", "pl.mpq", "ru.mpq",
++};
++
++// Folder names on the stick that are searched besides its top folder.
++bool IsDataFolderName(const std::string &lower)
++{
++	return lower == "diablo" || lower == "devilutionx" || lower == "hellfire" || lower == "diablo 1" || lower == "diablo1";
++}
++
++void CollectDataDirs(const fs::path &dir, int depth, std::vector<fs::path> &out)
++{
++	out.push_back(dir);
++	if (depth == 0)
++		return;
++	std::error_code ec;
++	for (const auto &entry : fs::directory_iterator(dir, ec)) {
++		std::error_code ec2;
++		if (entry.is_directory(ec2) && IsDataFolderName(ToLower(entry.path().filename().string())))
++			CollectDataDirs(entry.path(), depth - 1, out);
++	}
++}
++
++std::vector<fs::path> UsbDataDirs()
++{
++	std::vector<fs::path> dirs;
++	std::error_code ec;
++	if (!fs::is_directory("/tmp/usb", ec)) {
++		Log("no /tmp/usb folder (no USB stick seen)");
++		return dirs;
++	}
++	for (const auto &dev : fs::directory_iterator("/tmp/usb", ec)) {
++		std::error_code ec2;
++		if (!dev.is_directory(ec2))
++			continue;
++		for (const auto &part : fs::directory_iterator(dev.path(), ec2)) {
++			std::error_code ec3;
++			if (part.is_directory(ec3)) {
++				Log("USB drive: %s", part.path().c_str());
++				CollectDataDirs(part.path(), 2, dirs);
++			}
++		}
++	}
++	return dirs;
++}
++
++bool CopyFile(const fs::path &from, const fs::path &to)
++{
++	const fs::path part = to.string() + ".part";
++	std::error_code ec;
++	const auto start = std::chrono::steady_clock::now();
++	if (!fs::copy_file(from, part, fs::copy_options::overwrite_existing, ec)) {
++		Log("  copy failed: %s", ec.message().c_str());
++		fs::remove(part, ec);
++		return false;
++	}
++	fs::remove(to, ec);
++	fs::rename(part, to, ec);
++	if (ec) {
++		Log("  rename failed: %s", ec.message().c_str());
++		return false;
++	}
++	const auto secs = std::chrono::duration_cast<std::chrono::seconds>(std::chrono::steady_clock::now() - start).count();
++	Log("  copied in %lld s", static_cast<long long>(secs));
++	return true;
++}
++
++void ImportFromUsb()
++{
++	const std::vector<fs::path> dirs = UsbDataDirs();
++	for (const char *wanted : DataFiles) {
++		const std::string wantedLower = ToLower(wanted);
++		fs::path found;
++		for (const fs::path &dir : dirs) {
++			std::error_code ec;
++			for (const auto &entry : fs::directory_iterator(dir, ec)) {
++				std::error_code ec2;
++				if (entry.is_regular_file(ec2) && ToLower(entry.path().filename().string()) == wantedLower) {
++					found = entry.path();
++					break;
++				}
++			}
++			if (!found.empty())
++				break;
++		}
++		if (found.empty())
++			continue;
++
++		std::error_code ec;
++		const std::uintmax_t size = fs::file_size(found, ec);
++		const fs::path target = fs::path(UserDir) / wanted;
++		Log("found %s (%llu bytes)", found.c_str(), static_cast<unsigned long long>(size));
++
++		const fs::file_status st = fs::symlink_status(target, ec);
++		if (fs::is_regular_file(st)) {
++			std::error_code ec2;
++			if (fs::file_size(target, ec2) == size) {
++				Log("  already copied");
++			} else {
++				Log("  a different %s is already in the user folder; it is kept", wanted);
++			}
++			continue;
++		}
++
++		if (size < CopyLimit && FreeBytes(UserDir) > size + KeepFree) {
++			Log("  copying to %s", target.c_str());
++			if (fs::is_symlink(st))
++				fs::remove(target, ec);
++			if (CopyFile(found, target))
++				continue;
++		}
++		// Read straight from the stick: the stick has to stay plugged in.
++		if (fs::is_symlink(st))
++			fs::remove(target, ec);
++		fs::create_symlink(found, target, ec);
++		if (ec)
++			Log("  link failed: %s", ec.message().c_str());
++		else
++			Log("  linked (read from the USB stick, keep it plugged in)");
++	}
++}
++
++void LogUserFolder()
++{
++	std::error_code ec;
++	for (const auto &entry : fs::directory_iterator(UserDir, ec)) {
++		const std::string name = entry.path().filename().string();
++		const std::string lower = ToLower(name);
++		if (lower.size() < 4 || lower.substr(lower.size() - 4) != ".mpq")
++			continue;
++		std::error_code ec2;
++		const bool ok = fs::exists(entry.path(), ec2);
++		Log("data in user folder: %s%s%s", name.c_str(), entry.is_symlink(ec2) ? " (link)" : "", ok ? "" : " (missing: USB stick not plugged in?)");
++	}
++}
++
++bool PushKey(const SDL_Event &orig, SDL_Scancode sc, SDL_Keycode sym)
++{
++	SDL_Event e = orig;
++	e.key.keysym.scancode = sc;
++	e.key.keysym.sym = sym;
++	e.key.keysym.mod = KMOD_NONE;
++	return SDL_PushEvent(&e) >= 0;
++}
++
++bool PushRightClick(const SDL_Event &orig)
++{
++	if (orig.key.repeat != 0)
++		return true;
++	SDL_Event e;
++	SDL_zero(e);
++	int x = 0;
++	int y = 0;
++	SDL_GetMouseState(&x, &y);
++	e.type = orig.type == SDL_KEYDOWN ? SDL_MOUSEBUTTONDOWN : SDL_MOUSEBUTTONUP;
++	e.button.timestamp = orig.key.timestamp;
++	e.button.windowID = orig.key.windowID;
++	e.button.which = 0;
++	e.button.button = SDL_BUTTON_RIGHT;
++	e.button.state = orig.type == SDL_KEYDOWN ? SDL_PRESSED : SDL_RELEASED;
++	e.button.clicks = 1;
++	e.button.x = x;
++	e.button.y = y;
++	return SDL_PushEvent(&e) >= 0;
++}
++
++void LogInputEvent(const SDL_Event &e)
++{
++	if (LoggedInputEvents >= MaxLoggedInputEvents)
++		return;
++	switch (e.type) {
++	case SDL_KEYDOWN:
++	case SDL_KEYUP:
++		if (e.key.repeat != 0)
++			return;
++		Log("key %s scancode=%d sym=%d (%s)", e.type == SDL_KEYDOWN ? "down" : "up",
++		    static_cast<int>(e.key.keysym.scancode), static_cast<int>(e.key.keysym.sym), SDL_GetKeyName(e.key.keysym.sym));
++		break;
++	case SDL_MOUSEBUTTONDOWN:
++		Log("mouse button %d at %d,%d", e.button.button, e.button.x, e.button.y);
++		break;
++	case SDL_CONTROLLERDEVICEADDED:
++		Log("game controller added: %d (%s)", e.cdevice.which, SDL_GameControllerNameForIndex(e.cdevice.which));
++		break;
++	case SDL_JOYDEVICEADDED:
++		Log("joystick added: %d (%s)", e.jdevice.which, SDL_JoystickNameForIndex(e.jdevice.which));
++		break;
++	case SDL_CONTROLLERBUTTONDOWN:
++		Log("controller button %d", e.cbutton.button);
++		break;
++	default:
++		return;
++	}
++	if (++LoggedInputEvents == MaxLoggedInputEvents)
++		Log("(input logging stops here)");
++}
++
++int SDLCALL RemoteFilter(void * /*userdata*/, SDL_Event *event)
++{
++	LogInputEvent(*event);
++	if (event->type != SDL_KEYDOWN && event->type != SDL_KEYUP)
++		return 1;
++	switch (static_cast<int>(event->key.keysym.scancode)) {
++	case WebosScancodeBack:
++		PushKey(*event, SDL_SCANCODE_ESCAPE, SDLK_ESCAPE);
++		return 0;
++	case WebosScancodeRed:
++		PushRightClick(*event);
++		return 0;
++	case WebosScancodeGreen:
++		PushKey(*event, SDL_SCANCODE_I, SDLK_i);
++		return 0;
++	case WebosScancodeYellow:
++		PushKey(*event, SDL_SCANCODE_C, SDLK_c);
++		return 0;
++	case WebosScancodeBlue:
++		PushKey(*event, SDL_SCANCODE_TAB, SDLK_TAB);
++		return 0;
++	case WebosScancodePause:
++	case SDL_SCANCODE_AUDIOPLAY:
++		PushKey(*event, SDL_SCANCODE_PAUSE, SDLK_PAUSE);
++		return 0;
++	default:
++		return 1;
++	}
++}
++
++bool HasArg(int argc, char **argv, const char *arg)
++{
++	for (int i = 1; i < argc; i++) {
++		if (std::strcmp(argv[i], arg) == 0)
++			return true;
++	}
++	return false;
++}
++
++} // namespace
++
++void Init(int &argc, char **&argv)
++{
++	const std::string appDir = AppDir();
++	UserDir = PickUserDir(appDir);
++	OpenLog();
++	InstallCrashHandler();
++	LogSystem(appDir);
++	ImportFromUsb();
++	LogUserFolder();
++
++	// Let the game see the remote's Back key instead of webOS closing the app.
++	SDL_SetHint("SDL_WEBOS_ACCESS_POLICY_KEYS_BACK", "true");
++	// Keep the Magic Remote pointer on screen longer while it is still.
++	SDL_SetHint("SDL_WEBOS_CURSOR_SLEEP_TIME", "20000");
++	SDL_SetEventFilter(RemoteFilter, nullptr);
++
++	static std::vector<std::string> extraArgs;
++	static std::vector<char *> newArgv;
++	const std::string dir = UserDir + "/";
++
++	// Started from the TV's menu, webOS passes its launch parameters as one
++	// JSON argument (e.g. {"@system_native_app":true,...}). The game would stop
++	// on it as an unknown option, so drop every argument that starts with '{'.
++	newArgv.clear();
++	newArgv.push_back(argv[0]);
++	for (int i = 1; i < argc; i++) {
++		if (argv[i][0] == '{') {
++			Log("ignoring launch parameters: %s", argv[i]);
++			continue;
++		}
++		Log("argument: %s", argv[i]);
++		newArgv.push_back(argv[i]);
++	}
++	if (!HasArg(argc, argv, "--save-dir")) {
++		extraArgs.emplace_back("--save-dir");
++		extraArgs.push_back(dir);
++	}
++	if (!HasArg(argc, argv, "--config-dir")) {
++		extraArgs.emplace_back("--config-dir");
++		extraArgs.push_back(dir);
++	}
++	// Test build: verbose log shows where the game looked for data.
++	if (!HasArg(argc, argv, "--verbose"))
++		extraArgs.emplace_back("--verbose");
++	for (std::string &arg : extraArgs)
++		newArgv.push_back(arg.data());
++	newArgv.push_back(nullptr);
++	argc = static_cast<int>(newArgv.size()) - 1;
++	argv = newArgv.data();
++	Log("starting the game");
++}
++
++} // namespace devilution::webos
+diff --git a/Source/platform/webos/webos.hpp b/Source/platform/webos/webos.hpp
+new file mode 100644
+index 0000000..cffe75b
+--- /dev/null
++++ b/Source/platform/webos/webos.hpp
+@@ -0,0 +1,11 @@
++#pragma once
++// LG webOS TV glue for the unofficial DevilutionX webOS port.
++
++namespace devilution::webos {
++
++// Sets up the log file, the user folder, finds Diablo data on USB sticks,
++// sets the SDL hints and the remote key filter, and adds command line
++// arguments (--save-dir, --config-dir, --verbose). May replace argv.
++void Init(int &argc, char **&argv);
++
++} // namespace devilution::webos
+diff --git a/Source/utils/paths.cpp b/Source/utils/paths.cpp
+index 1c6336e..bed478c 100644
+--- a/Source/utils/paths.cpp
++++ b/Source/utils/paths.cpp
+@@ -88,6 +88,9 @@ std::string GetSdlBasePath()
+ #else
+ 	result = FromSDL(SDL_GetBasePath());
+ #endif
++	// Some SDL builds (e.g. SDL-webOS) return the folder without a trailing
++	// separator; every user of BasePath() appends file names directly.
++	AddTrailingSlash(result);
+ 	return result;
+ }
+ 
