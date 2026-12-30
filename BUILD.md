@@ -1,4 +1,4 @@
-# DevilutionX for LG webOS TVs - build notes (test build 0.0.4)
+# DevilutionX for LG webOS TVs - build notes (test build 0.0.5)
 
 Upstream: https://github.com/diasurgical/DevilutionX at fa5123e (1.6.0-dev),
 plus patches/devilutionx-webos.patch.
@@ -40,3 +40,15 @@ shipped binary for addr2line.
 crash was 0.0.1 still installed); with /media/internal/devilutionx root-owned
 it saved to $HOME/.devilutionx. The folder order now keeps $HOME/.devilutionx
 second so those saves are found. An unrecognized option exits with 64.
+
+0.0.5: gamepads. SDL-webOS calls its platform "webOS", so the community
+controller list (SDL_GameControllerDB), whose lines are marked for Linux,
+never loaded on the TV; only SDL's built-in pads such as the DualSense were
+recognised. The package now carries the list (pinned commit ad97771, sha256
+checked, zlib license in licenses/) and Source/platform/webos/webos_pads.c
+loads its Linux lines, then the player's own gamecontrollerdb.txt from the
+save folder. A joystick with no mapping gets a common DirectInput-style
+layout before SDL looks at it (from the event filter), so the game opens it
+as a controller. The TV's remotes and virtual pads are left alone. The log
+names every pad, how it was recognised and the first 40 gamepad buttons.
+Not tried on the TV with real pads yet.

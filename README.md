@@ -30,7 +30,13 @@ stick, so keep it plugged in for the full game.
 
 ## Controls
 
-- Gamepad: works out of the box and is the best way to play.
+- Gamepad: the best way to play. The package carries the community gamepad
+  list ([SDL_GameControllerDB](https://github.com/mdqinc/SDL_GameControllerDB)),
+  so DualSense, DualShock, Xbox, Switch Pro, Logitech and hundreds of other
+  USB and Bluetooth pads are recognised. A pad that isn't in the list gets a
+  common generic layout. To add your own mappings, put a `gamecontrollerdb.txt`
+  in the save folder. The TV remote is not taken as a gamepad, and the log
+  names every pad, how it was recognised and the first 40 buttons pressed.
 - Magic Remote: point and press OK to walk and attack. Red casts a spell,
   Green opens the inventory, Yellow the character screen, Blue the map,
   Back the game menu, Play/Pause pauses.

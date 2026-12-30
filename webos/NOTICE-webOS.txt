@@ -11,6 +11,10 @@ DevilutionX team or Blizzard Entertainment):
 - new file Source/platform/webos/webos.cpp: log file, crash report, user
   folder in /media/internal/devilutionx (or the next writable folder), finding and copying or linking MPQ files
   from USB sticks, LG remote key mapping, SDL-webOS hints,
+- new file Source/platform/webos/webos_pads.c: loads the community gamepad
+  list (SDL_GameControllerDB) packed with the app, gives unknown pads a
+  generic layout and logs the pads; Source/utils/display.cpp starts it
+  after SDL_Init,
 - Source/main.cpp calls that code at start,
 - Source/utils/paths.cpp: the base path always ends with a '/' (SDL-webOS
   returns it without one, so the assets folder was not found),

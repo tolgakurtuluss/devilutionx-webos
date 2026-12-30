@@ -1,4 +1,4 @@
-DevilutionX for LG webOS TVs - unofficial test build 0.0.4
+DevilutionX for LG webOS TVs - unofficial test build 0.0.5
 
 DevilutionX runs Diablo (1996) and the Hellfire expansion. This package holds
 only the program and DevilutionX's own files. It holds no Diablo game data:
@@ -20,7 +20,12 @@ How to load it
 You can also copy the MPQ files into /media/internal/devilutionx yourself.
 
 Controls
-- A gamepad works out of the box and is the best way to play.
+- A gamepad is the best way to play. DualSense, DualShock, Xbox, Switch Pro,
+  Logitech and hundreds of other USB and Bluetooth pads are recognised from
+  the community list packed with the app (gamecontrollerdb.txt). A pad that
+  isn't in the list gets a generic layout. Your own gamecontrollerdb.txt in
+  the save folder is loaded too. The log names each pad and how it was
+  recognised.
 - Magic Remote: point and press OK to walk and attack (left click).
   Red = cast spell (right click), Green = inventory, Yellow = character,
   Blue = map, Back = game menu, Play/Pause = pause.
