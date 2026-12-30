@@ -14,6 +14,8 @@ cp -r "$B/mods" "$A/mods"
 cp -L "$SDLW/lib/libSDL2-2.0.so.0" "$A/lib/"
 cp -L "$SYSROOT/usr/lib/libpng16.so.16" "$A/lib/"
 chmod 755 "$A/lib/"*
+# Community gamepad list (SDL_GameControllerDB), loaded by the game on the TV
+cp "${GCDB:?}/gamecontrollerdb.txt" "$A/gamecontrollerdb.txt"
 cp "$WEB/appinfo.json" "$WEB/icon.png" "$WEB/largeIcon.png" "$WEB/README-TV.txt" "$A/"
 L=$A/licenses
 cp "$SRC/LICENSE.md" "$L/LICENSE.md"
@@ -21,6 +23,7 @@ cp "$WEB/NOTICE-webOS.txt" "$L/NOTICE-webOS.txt"
 for f in LICENSE.CC-BY.txt LICENSE.OFL.txt LICENSE.zlib.txt; do cp "$SRC/Packaging/resources/$f" "$L/$f"; done
 cp "$SDLW/share/licenses/SDL2/LICENSE.txt" "$L/LICENSE-SDL2.txt"
 cp "$WEB/LICENSE-libpng.txt" "$L/LICENSE-libpng.txt"
+cp "$GCDB/LICENSE" "$L/LICENSE-SDL_GameControllerDB.txt"
 cp "$B/_deps/asio-src/asio/LICENSE_1_0.txt" "$L/LICENSE-asio.txt"
 # Lua keeps its license at the end of lua.h
 LUAH=$(find "$B/_deps/lua-src" -path "*lua-5*" -name lua.h | grep -v tests | head -1)
